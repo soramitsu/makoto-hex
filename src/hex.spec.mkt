@@ -1,0 +1,45 @@
+/// Alphabet for digits ten through fifteen.
+pub enum LetterCase {
+    Lower,
+    Upper,
+}
+
+pub enum ErrorKind {
+    OddLength,
+    OutputLength,
+    InvalidDigit,
+}
+
+/// The byte offset of the first invalid digit, or input length for a size error.
+#[derive(Copy)]
+pub struct DecodeError {
+    pub kind: ErrorKind,
+    pub offset: usize,
+}
+
+spec fn digit(n: int, case: LetterCase) -> int {
+    if n < 10 { 48 + n } else if case == LetterCase::Upper { 55 + n } else { 87 + n }
+}
+
+/// Write two ASCII hex digits per byte to an exactly sized output slice.
+pub fn encode(input: &[u8], output: &mut [u8], case: LetterCase) -> bool
+    ensures result == (output.len() == 2 * input.len())
+    ensures !result ==> output == old(output)
+    ensures result
+        ==> forall |i in 0..input.len()|
+            output[2 * i] == digit(input[i] as int / 16, case)
+                && output[2 * i + 1] == digit(input[i] as int % 16, case);
+
+/// Decode ASCII hex, accepting mixed case. None means success. On a bad digit
+/// only complete preceding pairs have been written, as with Rust hex::decode_to_slice.
+pub fn decode(input: &[u8], output: &mut [u8]) -> Option<DecodeError>
+    ensures result == None ==> input.len() == 2 * output.len()
+    ensures match result {
+        Some(e) => if e.kind == ErrorKind::InvalidDigit {
+            e.offset < input.len()
+                && forall |i in e.offset / 2..output.len()| output[i] == old(output)[i]
+        } else {
+            e.offset == input.len() && output == old(output)
+        },
+        None => true,
+    };

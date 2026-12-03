@@ -1,0 +1,121 @@
+fn nibble(c: u8) -> Option<u8> {
+    if 48 <= c && c <= 57 {
+        return Some(c - 48);
+    }
+    if 65 <= c && c <= 70 {
+        return Some(c - 55);
+    }
+    if 97 <= c && c <= 102 {
+        return Some(c - 87);
+    }
+    None
+}
+
+pub fn encode(input: &[u8], output: &mut [u8], case: LetterCase) -> bool {
+    if output.len() % 2 != 0 || output.len() / 2 != input.len() {
+        return false;
+    }
+    let digits = if case == LetterCase::Upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
+    let mut i: usize = 0;
+    while i < input.len()
+        invariant i <= input.len() && output.len() == 2 * input.len()
+        decreases input.len() - i
+    {
+        output[2 * i] = digits[(input[i] >> 4) as usize];
+        output[2 * i + 1] = digits[(input[i] & 15) as usize];
+        i += 1;
+    }
+    true
+}
+
+pub fn decode(input: &[u8], output: &mut [u8]) -> Option<DecodeError> {
+    if input.len() % 2 != 0 {
+        return Some(DecodeError { kind: ErrorKind::OddLength, offset: input.len() });
+    }
+    if input.len() / 2 != output.len() {
+        return Some(DecodeError { kind: ErrorKind::OutputLength, offset: input.len() });
+    }
+    let mut i: usize = 0;
+    while i < output.len()
+        invariant i <= output.len() && input.len() == 2 * output.len()
+        decreases output.len() - i
+    {
+        let at = 2 * i;
+        let hi = match nibble(input[at]) {
+            Some(n) => n,
+            None => {
+                return Some(DecodeError { kind: ErrorKind::InvalidDigit, offset: at });
+            }
+        };
+        let lo = match nibble(input[at + 1]) {
+            Some(n) => n,
+            None => {
+                return Some(DecodeError { kind: ErrorKind::InvalidDigit, offset: at + 1 });
+            }
+        };
+        output[i] = (hi << 4) | lo;
+        i += 1;
+    }
+    None
+}
+
+#[test]
+fn corpus_and_case() {
+    let raw = [0u8, 1, 10, 15, 16, 127, 128, 171, 205, 239, 255];
+    let mut text = [0u8; 22];
+    let lower = encode(&raw, &mut text, LetterCase::Lower);
+    assert lower && text == b"00010a0f107f80abcdefff";
+    let upper = encode(&raw, &mut text, LetterCase::Upper);
+    assert upper && text == b"00010A0F107F80ABCDEFFF";
+    let mixed = b"00010a0F107F80aBcDeFfF";
+    let mut decoded = [0u8; 11];
+    let error = decode(&mixed, &mut decoded);
+    assert error == None && decoded == raw;
+}
+
+#[test]
+fn invalid_input_preserves_completed_prefix() {
+    let mut out = [238u8; 3];
+    let wrong = b"Az";
+    let short = decode(&wrong, &mut out);
+    assert short == Some(DecodeError { kind: ErrorKind::OutputLength, offset: 2 });
+    let odd = b"x";
+    let uneven = decode(&odd, &mut out);
+    assert uneven == Some(DecodeError { kind: ErrorKind::OddLength, offset: 1 });
+    assert out == [238u8; 3];
+    let bad_low = b"aBcD0?";
+    let error = decode(&bad_low, &mut out);
+    assert error == Some(DecodeError { kind: ErrorKind::InvalidDigit, offset: 5 });
+    assert out == [171u8, 205, 238];
+    let bad_high = b"00 g00";
+    let earlier = decode(&bad_high, &mut out);
+    assert earlier == Some(DecodeError { kind: ErrorKind::InvalidDigit, offset: 2 });
+    assert out == [0u8, 205, 238];
+    let empty = [0u8; 0];
+    let overflow = encode(&empty, &mut out, LetterCase::Upper);
+    assert !overflow && out == [0u8, 205, 238];
+    let mut zero = [0u8; 0];
+    let empty_encoded = encode(&empty, &mut zero, LetterCase::Lower);
+    let empty_decoded = decode(&empty, &mut zero);
+    assert empty_encoded && empty_decoded == None;
+}
+
+#[test]
+fn all_byte_values_and_invalid_digits() {
+    let mut i: usize = 0;
+    while i < 256
+        invariant i <= 256
+        decreases 256 - i
+    {
+        let byte = [i as u8; 1];
+        let mut pair = [0u8; 2];
+        let ok = encode(&byte, &mut pair, LetterCase::Lower);
+        let mut back = [0u8; 1];
+        let err = decode(&pair, &mut back);
+        assert ok && err == None && back == byte;
+        let digit = nibble(i as u8);
+        assert (digit != None)
+            == ((48 <= i && i <= 57) || (65 <= i && i <= 70) || (97 <= i && i <= 102));
+        i += 1;
+    }
+}
